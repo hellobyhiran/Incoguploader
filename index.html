@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Selfie Capture with Controls</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 700px; margin: 2rem auto; padding: 0 1rem; }
+    #video { border: 1px solid black; max-width: 320px; display: block; margin-bottom: 10px; }
+    #controls { margin-bottom: 15px; }
+    button { font-size: 1rem; padding: 10px 20px; margin-right: 10px; cursor: pointer; }
+    #captures { display: flex; flex-wrap: wrap; gap: 15px; }
+    .capture { display: flex; flex-direction: column; align-items: center; border: 1px solid #ddd; padding: 5px; border-radius: 5px; width: 160px; }
+    .capture img { max-width: 100%; border-radius: 5px; margin-bottom: 5px; }
+    .capture button { padding: 5px 10px; font-size: 0.9rem; background: #007BFF; color: white; border: none; border-radius: 3px; cursor: pointer; transition: background-color 0.3s; }
+    .capture button:hover { background-color: #0056b3; }
+    #status { font-weight: bold; margin-bottom: 1rem; color: green; }
+  </style>
+</head>
+<body>
+  <h1>Selfie Capture Every 1 Second</h1>
+  <div id="controls">
+    <button id="startBtn">Start Capture</button>
+    <button id="stopBtn" disabled>Stop Capture</button>
+  </div>
+  <video id="video" autoplay playsinline></video>
+  <div id="status"></div>
+  <div id="captures"></div>
+
+  <script>
+    const video = document.getElementById('video');
+    const capturesDiv = document.getElementById('captures');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const statusDiv = document.getElementById('status');
+
+    let stream = null;
+    let captureInterval = null;
+
+    // Canvas for capturing frames
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+
+    // Update status display
+    function setStatus(text, color = 'green') {
+      statusDiv.textContent = text;
+      statusDiv.style.color = color;
+    }
+
+    // Camera support check
+    function cameraSupported() {
+      return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    }
+
+    // Start capture
+    startBtn.onclick = async () => {
+      if (!cameraSupported()) {
+        setStatus('Camera API not supported. Use modern Chrome/Firefox over HTTPS or localhost.', 'red');
+        return;
+      }
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        video.srcObject = stream;
+
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+
+        setStatus('Camera started. Capturing every 1 second.');
+
+        // Start capturing every 1 second
+        captureInterval = setInterval(captureAndUpload, 1000);
+
+      } catch (err) {
+        setStatus('Error accessing camera: ' + err.message, 'red');
+      }
+    };
+
+    // Stop capture
+    stopBtn.onclick = () => {
+      if (captureInterval) {
+        clearInterval(captureInterval);
+        captureInterval = null;
+      }
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      setStatus('Camera stopped.');
+    };
+
+    function captureAndUpload() {
+      if (!video.videoWidth || !video.videoHeight) {
+        return;
+      }
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/png');
+
+      addCapture(dataUrl);
+      uploadImage(dataUrl);
+    }
+
+    // Add captured image element with download button
+    function addCapture(dataUrl) {
+      const container = document.createElement('div');
+      container.className = 'capture';
+
+      const img = document.createElement('img');
+      img.src = dataUrl;
+
+      const downloadBtn = document.createElement('button');
+      downloadBtn.textContent = 'Download';
+      downloadBtn.onclick = () => {
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = `selfie_${Date.now()}.png`;
+        a.click();
+      };
+
+      container.appendChild(img);
+      container.appendChild(downloadBtn);
+      capturesDiv.prepend(container);
+    }
+
+    // Upload image to server PHP script
+    async function uploadImage(dataUrl) {
+      try {
+        const response = await fetch('upload.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: dataUrl }),
+        });
+        if (!response.ok) {
+          throw new Error('Network response was not ok');
+        }
+        const text = await response.text();
+        console.log('Server response:', text);
+      } catch (error) {
+        console.error('Upload error:', error);
+        setStatus('Upload error: ' + error.message, 'red');
+      }
+    }
+  </script>
+</body>
+</html>
